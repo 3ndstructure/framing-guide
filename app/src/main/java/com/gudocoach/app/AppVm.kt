@@ -1,0 +1,98 @@
+package com.gudocoach.app
+
+import android.app.Application
+import android.content.Context
+import android.graphics.Bitmap
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+enum class Screen { CAMERA, LIBRARY, REVIEW, INTENT, FEEDBACK, SETTINGS }
+
+sealed interface FbState {
+    data object Idle : FbState
+    data object Loading : FbState
+    data class Done(val fb: AiFeedback) : FbState
+    data class Failed(val message: String) : FbState
+}
+
+/** 찍은 사진 한 장. bitmap은 저장용 전체 크기, preview는 화면에 보여줄 작은 사본, jpeg는 카메라가 준 원본 그대로. */
+class Shot(val bitmap: Bitmap, val preview: Bitmap, val jpeg: ByteArray, val subject: Subject?, val compId: String, val scene: Scene)
+
+val SUBJECTS = listOf("주인공", "빛", "공간의 분위기", "순간의 이야기", "색")
+val FEELS = listOf("고요함", "따뜻함", "쓸쓸함", "생동감", "세련됨")
+
+class AppVm(app: Application) : AndroidViewModel(app) {
+    private val prefs = app.getSharedPreferences("gudo", Context.MODE_PRIVATE)
+
+    var screen by mutableStateOf(Screen.CAMERA)
+    var scene by mutableStateOf(Scene.PORTRAIT)
+    var compId by mutableStateOf("third")
+    var mood by mutableIntStateOf(prefs.getInt("mood", 1))
+    var strength by mutableFloatStateOf(prefs.getFloat("strength", .8f))
+    var refPhoto by mutableStateOf<Bitmap?>(null)
+
+    var shot by mutableStateOf<Shot?>(null)
+    var saveText by mutableStateOf("저장")
+    var saving by mutableStateOf(false)
+
+    var subj by mutableStateOf(SUBJECTS[1])
+    var feel by mutableStateOf(FEELS[0])
+    var memo by mutableStateOf("")
+    var fb by mutableStateOf<FbState>(FbState.Idle)
+
+    var apiKey by mutableStateOf(prefs.getString("apiKey", "") ?: "")
+        private set
+
+    val matrix get() = moodMatrix(MOODS[mood], strength)
+
+    fun pickScene(s: Scene) { scene = s; compId = s.suggest.first() }
+
+    fun pickMood(i: Int) { mood = i; saveText = "저장"; prefs.edit().putInt("mood", i).apply() }
+
+    fun pickStrength(v: Float) { strength = v; saveText = "저장"; prefs.edit().putFloat("strength", v).apply() }
+
+    fun saveApiKey(key: String) { apiKey = key.trim(); prefs.edit().putString("apiKey", apiKey).apply() }
+
+    fun onShot(s: Shot) { shot = s; saveText = "저장"; fb = FbState.Idle; screen = Screen.REVIEW }
+
+    fun save() {
+        val s = shot ?: return
+        if (saving) return
+        saving = true
+        val m = matrix
+        val withOriginal = mood != 0 && strength > 0f
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching { PhotoStore.save(getApplication(), s, m, withOriginal) }.isSuccess
+            }
+            saving = false
+            saveText = if (ok) "저장됨" else "저장 실패"
+        }
+    }
+
+    fun askFeedback() {
+        val s = shot ?: return
+        fb = FbState.Loading
+        screen = Screen.FEEDBACK
+        val m = matrix
+        val req = FeedbackRequest(s.scene.label, comp(s.compId).name, MOODS[mood].name, subj, feel, memo.trim())
+        viewModelScope.launch {
+            fb = withContext(Dispatchers.IO) { requestFeedback(apiKey, PhotoStore.smallJpeg(s.bitmap, m), req) }
+        }
+    }
+
+    /** AI가 제안한 구도와 색감을 켜고 카메라로 돌아간다. */
+    fun retakeWith(fb: AiFeedback) {
+        COMPS.firstOrNull { it.id == fb.suggestedCompositionId }?.let { compId = it.id }
+        if (fb.suggestedMoodIndex in MOODS.indices) pickMood(fb.suggestedMoodIndex)
+        screen = Screen.CAMERA
+    }
+}
