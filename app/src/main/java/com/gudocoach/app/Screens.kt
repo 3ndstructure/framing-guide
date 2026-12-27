@@ -129,7 +129,8 @@ fun ReviewScreen(vm: AppVm) {
             PrimaryButton("AI에게 피드백 받기", Modifier.weight(2f)) { vm.screen = Screen.INTENT }
         }
         Text(
-            "갤러리의 GudoCoach 폴더에 저장돼요. 색감을 입히면 원본도 함께 남아요.",
+            "갤러리의 GudoCoach 폴더에 저장돼요. 색감을 입히면 원본도 함께 남아요.\n" +
+                if (shot.location != null) "찍은 곳과 촬영 정보가 사진에 함께 저장돼요." else "촬영 정보는 저장되고, 위치는 넣지 않아요.",
             Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), fontSize = 13.sp, color = Sub, textAlign = TextAlign.Center,
         )
     }
@@ -282,6 +283,12 @@ fun SettingsScreen(vm: AppVm) {
                 Text("· 키는 이 폰 안에만 저장돼요.", fontSize = 14.sp, lineHeight = 21.sp, color = Ink)
                 Text("· 피드백을 받을 때마다 사진 한 장이 Anthropic으로 전송되고, 사용한 만큼 요금이 나와요.", fontSize = 14.sp, lineHeight = 21.sp, color = Ink)
                 Text("· 다른 사람의 얼굴이 나온 사진은 보내기 전에 한 번 더 생각해 주세요.", fontSize = 14.sp, lineHeight = 21.sp, color = Ink)
+            }
+            Text("사진에 위치 저장", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Ink)
+            Text("이 앱으로 찍은 사진에 찍은 곳을 함께 저장해요. 위치가 든 사진을 남에게 보내면 장소가 알려질 수 있어요.", fontSize = 15.sp, lineHeight = 23.sp, color = Ink)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Chip("저장하기", vm.saveLocation) { vm.pickSaveLocation(true) }
+                Chip("저장하지 않기", !vm.saveLocation) { vm.pickSaveLocation(false) }
             }
             Spacer(Modifier.height(16.dp))
         }

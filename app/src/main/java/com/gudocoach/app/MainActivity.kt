@@ -65,8 +65,21 @@ fun App(vm: AppVm) {
     var granted by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
     }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
-    LaunchedEffect(Unit) { if (!granted) ask.launch(Manifest.permission.CAMERA) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { got ->
+        granted = got[Manifest.permission.CAMERA] ?: granted
+        if (Manifest.permission.ACCESS_FINE_LOCATION in got) vm.markAskedLocation()
+    }
+    // 처음 한 번, 카메라와 함께 위치도 물어본다. 위치는 찍은 사진에 장소를 남길 때 쓴다.
+    fun askAll() {
+        val wantLocation = vm.saveLocation && !vm.askedLocation && !hasFineLocation(ctx)
+        val list = listOfNotNull(
+            Manifest.permission.CAMERA.takeIf { !granted },
+            Manifest.permission.ACCESS_FINE_LOCATION.takeIf { wantLocation },
+            Manifest.permission.ACCESS_COARSE_LOCATION.takeIf { wantLocation },
+        )
+        if (list.isNotEmpty()) ask.launch(list.toTypedArray())
+    }
+    LaunchedEffect(Unit) { askAll() }
 
     BackHandler(enabled = vm.screen != Screen.CAMERA) {
         vm.screen = when (vm.screen) {
@@ -81,12 +94,13 @@ fun App(vm: AppVm) {
             Modifier.fillMaxSize().padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally
         ) {
             Text("카메라를 쓸 수 있게 허용해 주세요", fontSize = 20.sp, textAlign = TextAlign.Center)
-            PrimaryButton("카메라 허용하기", Modifier.padding(top = 20.dp)) { ask.launch(Manifest.permission.CAMERA) }
+            PrimaryButton("카메라 허용하기", Modifier.padding(top = 20.dp)) { askAll() }
         }
         Screen.LIBRARY -> LibraryScreen(vm)
         Screen.REVIEW -> ReviewScreen(vm)
         Screen.INTENT -> IntentScreen(vm)
         Screen.FEEDBACK -> FeedbackScreen(vm)
         Screen.SETTINGS -> SettingsScreen(vm)
+        Screen.TRACKS -> TrackScreen(vm)
     }
 }

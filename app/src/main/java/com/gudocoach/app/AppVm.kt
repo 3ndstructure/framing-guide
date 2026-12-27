@@ -14,7 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class Screen { CAMERA, LIBRARY, REVIEW, INTENT, FEEDBACK, SETTINGS }
+enum class Screen { CAMERA, LIBRARY, REVIEW, INTENT, FEEDBACK, SETTINGS, TRACKS }
 
 sealed interface FbState {
     data object Idle : FbState
@@ -24,7 +24,12 @@ sealed interface FbState {
 }
 
 /** 찍은 사진 한 장. bitmap은 저장용 전체 크기, preview는 화면에 보여줄 작은 사본, jpeg는 카메라가 준 원본 그대로. */
-class Shot(val bitmap: Bitmap, val preview: Bitmap, val jpeg: ByteArray, val subject: Subject?, val compId: String, val scene: Scene)
+class Shot(
+    val bitmap: Bitmap, val preview: Bitmap, val jpeg: ByteArray, val subject: Subject?, val compId: String, val scene: Scene,
+    /** 찍은 곳. 위치 저장을 껐거나 위치를 모르면 null. */
+    val location: android.location.Location? = null,
+    val takenAt: Long = System.currentTimeMillis(),
+)
 
 val SUBJECTS = listOf("주인공", "빛", "공간의 분위기", "순간의 이야기", "색")
 val FEELS = listOf("고요함", "따뜻함", "쓸쓸함", "생동감", "세련됨")
@@ -51,6 +56,22 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     var apiKey by mutableStateOf(prefs.getString("apiKey", "") ?: "")
         private set
 
+    /** 폰으로 찍은 사진에 위치를 넣을지 */
+    var saveLocation by mutableStateOf(prefs.getBoolean("saveLocation", true))
+        private set
+    /** 위치 기록 간격: true면 10초, false면 1분 */
+    var trackDense by mutableStateOf(prefs.getBoolean("trackDense", false))
+        private set
+    /** 카메라 시계가 폰보다 몇 초 빠른지 (느리면 음수) */
+    var clockAheadSec by mutableIntStateOf(prefs.getInt("clockAheadSec", 0))
+        private set
+    val askedLocation get() = prefs.getBoolean("askedLocation", false)
+
+    fun pickSaveLocation(on: Boolean) { saveLocation = on; saveText = "저장"; prefs.edit().putBoolean("saveLocation", on).apply() }
+    fun pickTrackDense(on: Boolean) { trackDense = on; prefs.edit().putBoolean("trackDense", on).apply() }
+    fun pickClockAhead(sec: Int) { clockAheadSec = sec; prefs.edit().putInt("clockAheadSec", sec).apply() }
+    fun markAskedLocation() { prefs.edit().putBoolean("askedLocation", true).apply() }
+
     val matrix get() = moodMatrix(MOODS[mood], strength)
 
     fun pickScene(s: Scene) { scene = s; compId = s.suggest.first() }
@@ -71,7 +92,8 @@ class AppVm(app: Application) : AndroidViewModel(app) {
         val withOriginal = mood != 0 && strength > 0f
         viewModelScope.launch {
             val ok = withContext(Dispatchers.IO) {
-                runCatching { PhotoStore.save(getApplication(), s, m, withOriginal) }.isSuccess
+                val note = "구도: ${comp(s.compId).name} / 색감: ${MOODS[mood].name}"
+                runCatching { PhotoStore.save(getApplication(), s, m, withOriginal, note) }.isSuccess
             }
             saving = false
             saveText = if (ok) "저장됨" else "저장 실패"

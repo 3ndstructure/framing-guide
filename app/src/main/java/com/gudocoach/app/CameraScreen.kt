@@ -48,6 +48,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -129,6 +130,8 @@ fun rememberRoll(): Float? {
     return roll
 }
 
+// 위치 권한은 hasFineLocation()으로 확인한 뒤에만 쓴다.
+@android.annotation.SuppressLint("MissingPermission")
 @Composable
 fun CameraScreen(vm: AppVm) {
     val ctx = LocalContext.current
@@ -208,6 +211,21 @@ fun CameraScreen(vm: AppVm) {
         }
     }
 
+    // 카메라가 켜져 있는 동안 위치를 받아 둔다. 찍는 순간 가장 최근 위치를 사진에 넣는다.
+    DisposableEffect(vm.saveLocation) {
+        val lm = ctx.getSystemService(android.location.LocationManager::class.java)
+        val listener = android.location.LocationListener { LastLocation.value = it }
+        val provider = bestProvider(lm)
+        val on = vm.saveLocation && provider != null && hasFineLocation(ctx)
+        if (on) runCatching {
+            lm.getLastKnownLocation(provider!!)?.let { if (LastLocation.value == null) LastLocation.value = it }
+            lm.requestLocationUpdates(
+                provider, android.location.LocationRequest.Builder(5_000L).setQuality(android.location.LocationRequest.QUALITY_HIGH_ACCURACY).build(), main, listener,
+            )
+        }
+        onDispose { if (on) lm.removeUpdates(listener) }
+    }
+
     // 추천 구도의 미리보기에 쓸 지금 화면. 1초에 한 번쯤이면 충분하다.
     LaunchedEffect(Unit) {
         while (true) {
@@ -236,6 +254,7 @@ fun CameraScreen(vm: AppVm) {
         busy = true
         error = null
         val subjectAtShot = subject
+        val locationAtShot = if (vm.saveLocation && hasFineLocation(ctx)) LastLocation.fresh() else null
         controller.takePicture(main, object : ImageCapture.OnImageCapturedCallback() {
             override fun onCaptureSuccess(image: ImageProxy) {
                 val buffer = image.planes[0].buffer
@@ -247,7 +266,7 @@ fun CameraScreen(vm: AppVm) {
                     val shot = withContext(Dispatchers.Default) {
                         runCatching {
                             val bitmap = PhotoStore.decode(jpeg, crop, rotation)
-                            Shot(bitmap, PhotoStore.preview(bitmap), jpeg, subjectAtShot, vm.compId, vm.scene)
+                            Shot(bitmap, PhotoStore.preview(bitmap), jpeg, subjectAtShot, vm.compId, vm.scene, locationAtShot)
                         }.getOrNull()
                     }
                     busy = false
@@ -266,6 +285,9 @@ fun CameraScreen(vm: AppVm) {
         Row(Modifier.fillMaxWidth().height(52.dp).padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Scene.entries.forEach { s -> TextTab(s.label, s == vm.scene) { vm.pickScene(s) } }
             Spacer(Modifier.weight(1f))
+            IconButton({ vm.screen = Screen.TRACKS }) {
+                Icon(Icons.Default.LocationOn, if (TrackService.running) "위치 기록 중" else "위치 기록", tint = if (TrackService.running) Accent else Ink)
+            }
             IconButton({ vm.screen = Screen.SETTINGS }) { Icon(Icons.Default.Settings, "설정", tint = Ink) }
         }
 

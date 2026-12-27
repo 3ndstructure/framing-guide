@@ -13,6 +13,7 @@ import android.graphics.Rect
 import android.net.Uri
 import android.provider.MediaStore
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -54,16 +55,29 @@ object PhotoStore {
     }
 
     /** 색감을 입힌 사진을 갤러리에 저장한다. withOriginal이면 카메라 원본도 함께 남긴다. */
-    fun save(ctx: Context, shot: Shot, matrix: FloatArray, withOriginal: Boolean) {
-        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val f = filtered(shot.bitmap, matrix)
-        val bytes = ByteArrayOutputStream().also { f.compress(Bitmap.CompressFormat.JPEG, 95, it) }.toByteArray()
-        f.recycle()
-        write(ctx, "GudoCoach_$stamp.jpg", bytes)
-        if (withOriginal) write(ctx, "GudoCoach_${stamp}_original.jpg", shot.jpeg)
+    fun save(ctx: Context, shot: Shot, matrix: FloatArray, withOriginal: Boolean, note: String) {
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date(shot.takenAt))
+        val original = File(ctx.cacheDir, "save_original.jpg")
+        val edited = File(ctx.cacheDir, "save_edited.jpg")
+        try {
+            original.writeBytes(shot.jpeg)
+            val f = filtered(shot.bitmap, matrix)
+            edited.outputStream().use { f.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+            f.recycle()
+            // 색감을 입히면서 사라진 촬영 정보(시각, 노출 등)를 되살리고 위치를 더한다.
+            ExifTools.copyInfo(original, edited, shot.location, note)
+            write(ctx, "GudoCoach_$stamp.jpg", edited)
+            if (withOriginal) {
+                shot.location?.let { ExifTools.addLocation(original, it) }
+                write(ctx, "GudoCoach_${stamp}_original.jpg", original)
+            }
+        } finally {
+            original.delete()
+            edited.delete()
+        }
     }
 
-    private fun write(ctx: Context, name: String, bytes: ByteArray) {
+    fun write(ctx: Context, name: String, file: File) {
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, name)
             put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
@@ -73,7 +87,7 @@ object PhotoStore {
         val cr = ctx.contentResolver
         val uri = cr.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: error("저장할 수 없어요")
         try {
-            cr.openOutputStream(uri)!!.use { it.write(bytes) }
+            cr.openOutputStream(uri)!!.use { out -> file.inputStream().use { it.copyTo(out) } }
             cr.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
         } catch (e: Exception) {
             cr.delete(uri, null, null)

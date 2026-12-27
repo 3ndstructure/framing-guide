@@ -13,8 +13,8 @@ android {
         // 색감을 촬영 화면에 바로 입히는 기능이 Android 12부터 있다.
         minSdk = 31
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = 2
+        versionName = "0.2"
         // 요즘 안드로이드 폰은 모두 arm64다. 다른 기기용 파일을 빼서 설치 파일을 줄인다.
         ndk { abiFilters += "arm64-v8a" }
     }
@@ -64,6 +64,8 @@ dependencies {
     implementation("androidx.camera:camera-mlkit-vision:1.5.3")
     implementation("com.google.mlkit:face-detection:16.1.7")
     implementation("com.google.mlkit:object-detection:17.0.2")
+
+    implementation("androidx.exifinterface:exifinterface:1.4.2")
 
     implementation("com.anthropic:anthropic-java:3.27.0")
 
