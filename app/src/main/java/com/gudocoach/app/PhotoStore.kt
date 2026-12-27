@@ -60,13 +60,16 @@ object PhotoStore {
         val original = File(ctx.cacheDir, "save_original.jpg")
         val edited = File(ctx.cacheDir, "save_edited.jpg")
         try {
-            original.writeBytes(shot.jpeg)
+            // 불러온 사진은 원래 파일에서 촬영 정보를 읽어 온다.
+            if (shot.source != null) ctx.contentResolver.openInputStream(shot.source)!!.use { input -> original.outputStream().use { input.copyTo(it) } }
+            else original.writeBytes(shot.jpeg)
             val f = filtered(shot.bitmap, matrix)
             edited.outputStream().use { f.compress(Bitmap.CompressFormat.JPEG, 95, it) }
             f.recycle()
             // 색감을 입히면서 사라진 촬영 정보(시각, 노출 등)를 되살리고 위치를 더한다.
             ExifTools.copyInfo(original, edited, shot.location, note)
-            write(ctx, "GudoCoach_$stamp.jpg", edited)
+            val name = if (shot.imported) "${shot.sourceName.substringBeforeLast('.')}_gudo_$stamp.jpg" else "GudoCoach_$stamp.jpg"
+            write(ctx, name, edited)
             if (withOriginal) {
                 shot.location?.let { ExifTools.addLocation(original, it) }
                 write(ctx, "GudoCoach_${stamp}_original.jpg", original)
@@ -93,6 +96,24 @@ object PhotoStore {
             cr.delete(uri, null, null)
             throw e
         }
+    }
+
+    /**
+     * 고른 사진을 색감을 입힐 수 있는 비트맵으로 읽는다. 방향은 바로 세워지고, 긴 변은 4096px까지로 줄인다.
+     * 폰이 지원하는 RAW 형식(DNG 등)도 여기서 열린다. 읽을 수 없으면 예외를 던진다.
+     */
+    fun import(ctx: Context, uri: Uri): Bitmap {
+        val decoded = android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(ctx.contentResolver, uri)) { decoder, info, _ ->
+            decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+            decoder.setTargetColorSpace(android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.SRGB))
+            val long = maxOf(info.size.width, info.size.height)
+            if (long > 4096) {
+                val s = 4096f / long
+                decoder.setTargetSize((info.size.width * s).toInt().coerceAtLeast(1), (info.size.height * s).toInt().coerceAtLeast(1))
+            }
+        }
+        if (decoded.config == Bitmap.Config.ARGB_8888) return decoded
+        return decoded.copy(Bitmap.Config.ARGB_8888, false).also { decoded.recycle() }
     }
 
     /** 참고 사진을 화면에 겹쳐 볼 크기로 읽는다. */

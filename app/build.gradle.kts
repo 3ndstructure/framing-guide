@@ -13,8 +13,8 @@ android {
         // 색감을 촬영 화면에 바로 입히는 기능이 Android 12부터 있다.
         minSdk = 31
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2"
+        versionCode = 3
+        versionName = "0.3"
         // 요즘 안드로이드 폰은 모두 arm64다. 다른 기기용 파일을 빼서 설치 파일을 줄인다.
         ndk { abiFilters += "arm64-v8a" }
     }

@@ -79,28 +79,28 @@ object Geotagger {
     fun fixFor(photo: GeoPhoto, points: List<TrackPoint>, clockAheadSec: Int): Fix? =
         photo.cameraTime?.let { locate(points, it - clockAheadSec * 1000L) }
 
-    private fun ExifInterface.put(fix: Fix) {
-        setLatLong(fix.lat, fix.lon)
-        fix.alt?.let { setAltitude(it) }
-    }
-
     /**
-     * 사진 파일에 위치를 적는다. 원래 파일을 고칠 수 없으면 위치를 넣은 사본을 GudoCoach 폴더에 만든다.
+     * 사진 파일의 정보를 고친다. 원래 파일을 고칠 수 없으면 고친 사본을 GudoCoach 폴더에 만든다.
      */
-    fun write(ctx: Context, photo: GeoPhoto, fix: Fix): GeoResult {
+    fun edit(ctx: Context, photo: GeoPhoto, change: (ExifInterface) -> Unit): GeoResult {
         val inPlace = runCatching {
             ctx.contentResolver.openFileDescriptor(photo.uri, "rw")!!.use { pfd ->
-                ExifInterface(pfd.fileDescriptor).apply { put(fix); saveAttributes() }
+                ExifInterface(pfd.fileDescriptor).apply { change(this); saveAttributes() }
             }
         }.isSuccess
         if (inPlace) return GeoResult.WRITTEN
-        val tmp = File(ctx.cacheDir, "geotag_tmp.jpg")
+        val tmp = File(ctx.cacheDir, "exif_edit_tmp.jpg")
         return runCatching {
             ctx.contentResolver.openInputStream(photo.uri)!!.use { input -> tmp.outputStream().use { input.copyTo(it) } }
-            ExifInterface(tmp).apply { put(fix); saveAttributes() }
-            val base = photo.name.substringBeforeLast('.')
-            PhotoStore.write(ctx, "${base}_gps.jpg", tmp)
+            ExifInterface(tmp).apply { change(this); saveAttributes() }
+            PhotoStore.write(ctx, "${photo.name.substringBeforeLast('.')}_info.jpg", tmp)
             GeoResult.COPIED
         }.getOrDefault(GeoResult.FAILED).also { tmp.delete() }
+    }
+
+    /** 사진 파일에 위치를 적는다. */
+    fun write(ctx: Context, photo: GeoPhoto, fix: Fix): GeoResult = edit(ctx, photo) { exif ->
+        exif.setLatLong(fix.lat, fix.lon)
+        fix.alt?.let { exif.setAltitude(it) }
     }
 }

@@ -102,5 +102,6 @@ fun App(vm: AppVm) {
         Screen.FEEDBACK -> FeedbackScreen(vm)
         Screen.SETTINGS -> SettingsScreen(vm)
         Screen.TRACKS -> TrackScreen(vm)
+        Screen.FILM -> FilmScreen(vm)
     }
 }

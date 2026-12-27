@@ -110,7 +110,7 @@ fun LibraryScreen(vm: AppVm) {
 fun ReviewScreen(vm: AppVm) {
     val shot = vm.shot ?: return
     Column(Modifier.fillMaxSize()) {
-        TopBar("방금 찍은 사진") { vm.screen = Screen.CAMERA }
+        TopBar(if (shot.imported) "불러온 사진" else "방금 찍은 사진") { vm.screen = Screen.CAMERA }
         Box(Modifier.fillMaxWidth().weight(1f).background(Soft), contentAlignment = Alignment.Center) {
             CroppedPhoto(shot.preview, FULL, vm.matrix, Modifier.aspectRatio(shot.preview.width.toFloat() / shot.preview.height))
         }
@@ -129,7 +129,8 @@ fun ReviewScreen(vm: AppVm) {
             PrimaryButton("AI에게 피드백 받기", Modifier.weight(2f)) { vm.screen = Screen.INTENT }
         }
         Text(
-            "갤러리의 GudoCoach 폴더에 저장돼요. 색감을 입히면 원본도 함께 남아요.\n" +
+            if (shot.imported) "색감을 입힌 사본을 갤러리의 GudoCoach 폴더에 저장해요. 원래 사진은 그대로 있고, 촬영 정보와 위치도 옮겨 적어요."
+            else "갤러리의 GudoCoach 폴더에 저장돼요. 색감을 입히면 원본도 함께 남아요.\n" +
                 if (shot.location != null) "찍은 곳과 촬영 정보가 사진에 함께 저장돼요." else "촬영 정보는 저장되고, 위치는 넣지 않아요.",
             Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), fontSize = 13.sp, color = Sub, textAlign = TextAlign.Center,
         )

@@ -49,7 +49,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -130,8 +132,6 @@ fun rememberRoll(): Float? {
     return roll
 }
 
-// 위치 권한은 hasFineLocation()으로 확인한 뒤에만 쓴다.
-@android.annotation.SuppressLint("MissingPermission")
 @Composable
 fun CameraScreen(vm: AppVm) {
     val ctx = LocalContext.current
@@ -212,19 +212,7 @@ fun CameraScreen(vm: AppVm) {
     }
 
     // 카메라가 켜져 있는 동안 위치를 받아 둔다. 찍는 순간 가장 최근 위치를 사진에 넣는다.
-    DisposableEffect(vm.saveLocation) {
-        val lm = ctx.getSystemService(android.location.LocationManager::class.java)
-        val listener = android.location.LocationListener { LastLocation.value = it }
-        val provider = bestProvider(lm)
-        val on = vm.saveLocation && provider != null && hasFineLocation(ctx)
-        if (on) runCatching {
-            lm.getLastKnownLocation(provider!!)?.let { if (LastLocation.value == null) LastLocation.value = it }
-            lm.requestLocationUpdates(
-                provider, android.location.LocationRequest.Builder(5_000L).setQuality(android.location.LocationRequest.QUALITY_HIGH_ACCURACY).build(), main, listener,
-            )
-        }
-        onDispose { if (on) lm.removeUpdates(listener) }
-    }
+    KeepLocationFresh(vm.saveLocation)
 
     // 추천 구도의 미리보기에 쓸 지금 화면. 1초에 한 번쯤이면 충분하다.
     LaunchedEffect(Unit) {
@@ -249,10 +237,14 @@ fun CameraScreen(vm: AppVm) {
         if (uri != null) scope.launch { vm.refPhoto = withContext(Dispatchers.IO) { PhotoStore.loadSmall(ctx, uri) } }
     }
 
+    var menu by remember { mutableStateOf(false) }
+    val pickImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) vm.import(uri) }
+
     fun shoot() {
         if (busy) return
         busy = true
         error = null
+        vm.notice = null
         val subjectAtShot = subject
         val locationAtShot = if (vm.saveLocation && hasFineLocation(ctx)) LastLocation.fresh() else null
         controller.takePicture(main, object : ImageCapture.OnImageCapturedCallback() {
@@ -285,10 +277,20 @@ fun CameraScreen(vm: AppVm) {
         Row(Modifier.fillMaxWidth().height(52.dp).padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Scene.entries.forEach { s -> TextTab(s.label, s == vm.scene) { vm.pickScene(s) } }
             Spacer(Modifier.weight(1f))
-            IconButton({ vm.screen = Screen.TRACKS }) {
-                Icon(Icons.Default.LocationOn, if (TrackService.running) "위치 기록 중" else "위치 기록", tint = if (TrackService.running) Accent else Ink)
+            if (TrackService.running) IconButton({ vm.screen = Screen.TRACKS }) { Icon(Icons.Default.LocationOn, "위치 기록 중", tint = Accent) }
+            Box {
+                IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "더보기", tint = Ink) }
+                DropdownMenu(menu, { menu = false }, containerColor = Color.White) {
+                    listOf<Pair<String, () -> Unit>>(
+                        "사진 불러오기" to { pickImport.launch(arrayOf("image/*")) },
+                        "위치 기록" to { vm.screen = Screen.TRACKS },
+                        "필름 기록" to { vm.screen = Screen.FILM },
+                        "설정" to { vm.screen = Screen.SETTINGS },
+                    ).forEach { (label, go) ->
+                        DropdownMenuItem({ Text(label, fontSize = 16.sp, color = Ink) }, { menu = false; go() })
+                    }
+                }
             }
-            IconButton({ vm.screen = Screen.SETTINGS }) { Icon(Icons.Default.Settings, "설정", tint = Ink) }
         }
 
         Box(Modifier.fillMaxWidth().aspectRatio(3f / 4f).clip(RoundedCornerShape(0.dp)).background(Color.Black)) {
@@ -345,7 +347,7 @@ fun CameraScreen(vm: AppVm) {
                         .semantics { liveRegion = LiveRegionMode.Polite },
                     contentAlignment = Alignment.CenterStart,
                 ) {
-                    Text(error ?: advice.text, color = if (advice.ok) Ink else Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, lineHeight = 22.sp)
+                    Text(error ?: vm.notice ?: advice.text, color = if (advice.ok) Ink else Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, lineHeight = 22.sp)
                 }
             }
         }
